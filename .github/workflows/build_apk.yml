@@ -201,10 +201,13 @@ jobs:
       - name: Sync version from tag
         if: github.ref_type == 'tag'
         run: |
-            VER="${GITHUB_REF_NAME#v}"
-            sed -i -E "s/versionName\s*=?\s*\"[^\"]*\"/versionName \"$VER\"/" app/build.gradle.kts
-            sed -i -E "s/versionName\s*=?\s*\"[^\"]*\"/versionName \"$VER\"/" app/build.gradle.kts.kts 2>/dev/null || true
-            grep -n versionName app/build.gradle.kts
+          VER="${GITHUB_REF_NAME#v}"
+          sed -i -E "s/versionName([[:space:]]*=[[:space:]]*)\"[^\"]*\"/versionName\1\"$VER\"/" app/build.gradle.kts
+          grep -n versionName app/build.gradle.kts
+          CUR_CODE="$(grep -oP 'versionCode[[:space:]]*=[[:space:]]*\K[0-9]+' app/build.gradle.kts)"
+          NEW_CODE="$(( (CUR_CODE / 10 + 1) * 10 ))"
+          sed -i -E "s/versionCode([[:space:]]*=[[:space:]]*)[0-9]+/versionCode\1$NEW_CODE/" app/build.gradle.kts
+          
 
       - name: Build signed release
         env:
