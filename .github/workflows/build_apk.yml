@@ -198,6 +198,14 @@ jobs:
             -storepass gigavpn-demo -keypass gigavpn-demo \
             -dname "CN=GigaVPN Demo, OU=Diploma, O=GigaVPN, L=MSK, ST=MSK, C=RU" > /dev/null
 
+      - name: Sync version from tag
+        if: github.ref_type == 'tag'
+        run: |
+            VER="${GITHUB_REF_NAME#v}"
+            sed -i -E "s/versionName\s*=?\s*\"[^\"]*\"/versionName \"$VER\"/" app/build.gradle.kts
+            sed -i -E "s/versionName\s*=?\s*\"[^\"]*\"/versionName \"$VER\"/" app/build.gradle.kts.kts 2>/dev/null || true
+            grep -n versionName app/build.gradle.kts
+
       - name: Build signed release
         env:
           WHITEDNS_RELEASE_STORE_FILE: ${{ runner.temp }}/gigavpn-release.jks
