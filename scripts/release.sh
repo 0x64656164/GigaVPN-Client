@@ -69,8 +69,9 @@ fi
 
 "${ROOT_DIR}/scripts/build-flclash-core.sh"
 
-version_name="$(sed -n 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
-version_code="$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' app/build.gradle.kts | head -n 1)"
+version_name="$(python3 -c 'import re; text = open("app/build.gradle.kts", encoding="utf-8-sig").read(); m = re.search(r"versionName\s*=\s*\"([^\"]+)\"", text); print(m.group(1) if m else "")')"
+version_code="$(python3 -c 'import re; text = open("app/build.gradle.kts", encoding="utf-8-sig").read(); m = re.search(r"versionCode\s*=\s*(\d+)", text); print(m.group(1) if m else "")')"
+
 if [[ -z "${version_name}" || -z "${version_code}" ]]; then
   echo "Unable to read versionName/versionCode from app/build.gradle.kts" >&2
   exit 1
