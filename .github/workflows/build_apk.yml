@@ -178,6 +178,12 @@ jobs:
             test -f "app/src/main/jniLibs/$abi/libclash.so" || { echo "Missing $abi/libclash.so" >&2; exit 1; }
           done
 
+      - name: Update baseSubscriptionUrl in app_config.json
+        env:
+          SUB_URL: ${{ vars.BASE_SUBSCRIPTION_URL }}
+        run: |
+          jq --arg url "$SUB_URL" '.baseSubscriptionUrl = $url' assets/config/app_config.json > tmp.json && mv tmp.json assets/config/app_config.json
+
       - name: Verify GigaVPN subscription config
         run: |
           python3 -c "import json; c=json.load(open('assets/config/app_config.json')); u=c['baseSubscriptionUrl']; assert u.startswith('https://'), u; print('Subscription endpoint:', u)"
@@ -198,7 +204,7 @@ jobs:
           WHITEDNS_RELEASE_STORE_PASSWORD: gigavpn-demo
           WHITEDNS_RELEASE_KEY_ALIAS: gigavpn
           WHITEDNS_RELEASE_KEY_PASSWORD: gigavpn-demo
-          WHITEDNS_PRIVATE_MIHOMO_SUBSCRIPTION_URL: https://gigavpn.example.com/sub/gigavpn
+          WHITEDNS_PRIVATE_MIHOMO_SUBSCRIPTION_URL: https://95.165.29.45/sub
           SKIP_TESTS: '0'
         run: |
           ./scripts/release.sh
