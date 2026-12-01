@@ -212,9 +212,10 @@ jobs:
           WHITEDNS_RELEASE_STORE_PASSWORD: gigavpn-demo
           WHITEDNS_RELEASE_KEY_ALIAS: gigavpn
           WHITEDNS_RELEASE_KEY_PASSWORD: gigavpn-demo
-          WHITEDNS_PRIVATE_MIHOMO_SUBSCRIPTION_URL: https://95.165.29.45/sub
+          WHITEDNS_PRIVATE_MIHOMO_SUBSCRIPTION_URL: ${{ vars.BASE_SUBSCRIPTION_URL }}
           SKIP_TESTS: '0'
         run: |
+          sed -i 's/\r$//' app/build.gradle.kts scripts/release.sh
           ./scripts/release.sh
           cp release/GigaVPN-V*-universal.apk release/GigaVPN.apk
           (cd release && shasum -a 256 * > SHA256SUMS)
