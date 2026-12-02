@@ -2,6 +2,7 @@ package com.whitedns.vpn
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MihomoConfigParserTest {
@@ -38,6 +39,19 @@ class MihomoConfigParserTest {
     }
 
     @Test
+    fun parsesBlockSequencesThatStartAtTheParentKeyIndentation() {
+        val snapshot = MihomoConfigParser.parse(PYYAML_STYLE_FIXTURE, fetchedAt = 123L)
+
+        assertEquals(1, snapshot.catalog.profiles.size)
+        assertEquals("[RU] VLESS #1", snapshot.catalog.profiles.single().tag)
+        assertEquals("95.165.29.45", snapshot.catalog.profiles.single().server)
+        assertEquals(1, snapshot.summary.groups.size)
+        assertEquals("Automatic", snapshot.summary.groups.single().name)
+        assertTrue(snapshot.rawConfig.contains("proxies:\n  - alpn:"))
+        assertTrue(snapshot.rawConfig.contains("proxy-groups:\n  - name: Automatic"))
+    }
+
+    @Test
     fun selectedCountryAlsoTargetsWhiteDnsTrafficGroup() {
         val summary = MihomoConfigParser.parseSummary(FIXTURE)
 
@@ -55,6 +69,39 @@ class MihomoConfigParserTest {
     }
 
     private companion object {
+        // Mirrors the default block style produced by PyYAML: sequence items share the
+        // indentation of their parent key instead of being indented two spaces further.
+        private val PYYAML_STYLE_FIXTURE = """
+            mode: Global
+            port: 7890
+            proxies:
+            - alpn:
+              - http/1.1
+              client-fingerprint: chrome
+              name: '[RU] VLESS #1'
+              network: ws
+              port: 443
+              server: 95.165.29.45
+              servername: 95.165.29.45
+              tls: true
+              type: vless
+              udp: true
+              uuid: bfd3d529-6d5f-4189-8d2f-44ee14417797
+              ws-opts:
+                headers:
+                  Host: 95.165.29.45
+                ip-version: dual
+                path: /api/v1/ws-stream
+            rules: []
+            proxy-groups:
+            - name: Automatic
+              type: url-test
+              url: http://www.gstatic.com/generate_204
+              interval: 300
+              proxies:
+              - '[RU] VLESS #1'
+        """.trimIndent()
+
         private val FIXTURE = """
             proxies:
               - name: "\U0001F1FA\U0001F1F8 | @GigaVPN | US1|10MB/s"

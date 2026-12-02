@@ -437,6 +437,21 @@ class ConnectionChainTest {
     }
 
     @Test
+    fun parsesProxyBlocksWhoseSequenceStartsAtColumnZero() {
+        val blocks = MihomoProxyBlockParser.parse(
+            "proxies:\n" +
+                "- name: root-aligned\n" +
+                "  type: vless\n" +
+                "  server: root-aligned.example\n" +
+                "  port: 443\n",
+        )
+
+        assertEquals(1, blocks.size)
+        assertEquals("root-aligned", blocks.single().name)
+        assertEquals("root-aligned.example", blocks.single().server)
+    }
+
+    @Test
     fun rejectsDuplicateSourceProxyNames() {
         assertThrows(IOException::class.java) {
             MihomoProxyBlockParser.parse(

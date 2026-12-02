@@ -35,23 +35,63 @@ data class MihomoGroupSelection(
     val selectedGroup: String,
 )
 
+/**
+ * Some Clash/Mihomo generators (notably PyYAML's default output) emit block sequences at the
+ * same indentation as their parent key:
+ *
+ * ```
+ * proxies:
+ * - name: Node
+ *   type: vless
+ * ```
+ *
+ * That is valid YAML, but the rest of the client reads and patches subscription files as lines
+ * and expects the conventional two-space sequence indentation. Normalizing here keeps every
+ * downstream parser, patcher and the native core on one layout.
+ */
+internal object MihomoYamlLayout {
+    fun normalizeIndentation(yaml: String): String {
+        if ('\n' !in yaml && '\r' !in yaml) return yaml
+        val normalized = yaml.replace("\r\n", "\n").replace('\r', '\n')
+        val lines = normalized.split('\n')
+        var inRootSequence = false
+        return buildString(normalized.length + 16) {
+            lines.forEachIndexed { index, line ->
+                val content = line.trimStart(' ')
+                val indent = line.length - content.length
+                val blank = content.isEmpty()
+                val rootListItem = indent == 0 && (content == "-" || content.startsWith("- "))
+                if (rootListItem) {
+                    inRootSequence = true
+                } else if (indent == 0 && !blank && !content.startsWith("#")) {
+                    inRootSequence = false
+                }
+                if (inRootSequence && !blank) append("  ").append(line) else append(line)
+                if (index != lines.lastIndex) append('\n')
+            }
+        }
+    }
+}
+
 object MihomoConfigParser {
     fun parse(
         yaml: String,
         fetchedAt: Long = System.currentTimeMillis(),
     ): MihomoSubscriptionSnapshot {
-        val summary = parseSummary(yaml)
+        val normalized = MihomoYamlLayout.normalizeIndentation(yaml)
+        val summary = parseSummary(normalized)
         val profiles = summary.proxies
             .map { proxy -> proxy.toConnectionProfile() }
             .distinctBy { it.fingerprint }
         return MihomoSubscriptionSnapshot(
-            rawConfig = yaml,
+            rawConfig = normalized,
             summary = summary,
             catalog = SubscriptionCatalog(profiles = profiles, fetchedAt = fetchedAt),
         )
     }
 
     fun parseSummary(yaml: String): MihomoConfigSummary {
+        val normalized = MihomoYamlLayout.normalizeIndentation(yaml)
         val proxies = mutableListOf<MihomoProxy>()
         val groups = mutableListOf<MihomoProxyGroup>()
         var section: String? = null
@@ -67,7 +107,7 @@ object MihomoConfigParser {
             nestedKey = null
         }
 
-        yaml.lineSequence().forEach { rawLine ->
+        normalized.lineSequence().forEach { rawLine ->
             if (rawLine.isBlank()) return@forEach
             val indent = rawLine.indexOfFirst { !it.isWhitespace() }.takeIf { it >= 0 } ?: return@forEach
             val line = rawLine.trimEnd()

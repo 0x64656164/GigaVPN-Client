@@ -375,6 +375,44 @@ class UserSubscriptionImporterTest {
     }
 
     @Test
+    fun importerAcceptsMihomoYamlWhoseSequencesStartAtColumnZero() {
+        val imported = UserSubscriptionImporter.import(
+            """
+            mode: Global
+            port: 7890
+            proxies:
+            - name: '[RU] VLESS #1'
+              type: vless
+              server: 95.165.29.45
+              port: 443
+              uuid: bfd3d529-6d5f-4189-8d2f-44ee14417797
+              tls: true
+              network: ws
+              servername: 95.165.29.45
+              ws-opts:
+                path: /api/v1/ws-stream
+                headers:
+                  Host: 95.165.29.45
+            rules: []
+            proxy-groups:
+            - name: Automatic
+              type: url-test
+              url: http://www.gstatic.com/generate_204
+              interval: 300
+              proxies:
+              - '[RU] VLESS #1'
+            """.trimIndent(),
+            nowMs = 123L,
+        )
+
+        assertEquals(UserSubscriptionFormat.Mihomo, imported.format)
+        assertEquals(1, imported.connectionCount)
+        assertTrue(imported.yaml.contains("proxies:\n  - name: '[RU] VLESS #1'"))
+        assertTrue(imported.yaml.contains("proxy-groups:\n  - name: Automatic"))
+        assertEquals(1, MihomoConfigParser.parse(imported.yaml, 123L).catalog.profiles.size)
+    }
+
+    @Test
     fun importerPreservesCompleteNativeMihomoAmneziaV3Config() {
         val source = """
             proxies:

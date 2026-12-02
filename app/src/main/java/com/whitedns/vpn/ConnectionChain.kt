@@ -254,7 +254,7 @@ object MihomoProxyBlockParser {
             current = mutableListOf()
         }
 
-        rawYaml.replace("\r\n", "\n").replace('\r', '\n').split('\n').forEach { line ->
+        MihomoYamlLayout.normalizeIndentation(rawYaml).split('\n').forEach { line ->
             val topLevel = topLevelKey(line)
             if (topLevel != null) {
                 if (inProxies) flush()

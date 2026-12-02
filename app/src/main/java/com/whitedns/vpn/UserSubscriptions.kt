@@ -116,10 +116,12 @@ object UserSubscriptionImporter {
 
         val mihomo = runCatching { MihomoConfigParser.parse(normalized, nowMs) }.getOrNull()
         if (mihomo != null && mihomo.catalog.profiles.isNotEmpty()) {
+            // `mihomo.rawConfig` is indentation-normalized so the stored snapshot matches the
+            // layout every line-oriented patcher and the native core expect.
             val yaml = if (mihomo.summary.groups.isEmpty()) {
-                MihomoLinkConfigBuilder.addDefaultGroups(normalized, mihomo.catalog.profiles.map { it.tag })
+                MihomoLinkConfigBuilder.addDefaultGroups(mihomo.rawConfig, mihomo.catalog.profiles.map { it.tag })
             } else {
-                normalized
+                mihomo.rawConfig
             }
             return ImportedUserSubscription(yaml, UserSubscriptionFormat.Mihomo, mihomo.catalog.profiles.size)
         }
