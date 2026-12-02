@@ -7449,7 +7449,13 @@ open class MainActivity : Activity() {
      * activated yet, ask for it before starting the VPN permission flow.
      */
     private fun continueConnectWithTokenOrStart() {
-        if (gigavpnTokenStore.hasToken()) {
+        val hasStandaloneEngine = selectedEngineForSettings() != null
+        val selectedId = SubscriptionStore(this).readSelectedSubscriptionId()
+        val hasProfiles = connectionProfiles.isNotEmpty() ||
+            userSubscriptionManager.cachedSnapshot(selectedId)?.catalog?.profiles?.isNotEmpty() == true ||
+            SubscriptionStore(this).readCatalog(selectedId)?.profiles?.isNotEmpty() == true
+
+        if (hasStandaloneEngine || (gigavpnTokenStore.hasToken() && hasProfiles)) {
             pendingConnectAfterToken = false
             beginConnectFlow()
             return

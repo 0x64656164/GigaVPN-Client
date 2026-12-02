@@ -864,7 +864,7 @@ internal class MihomoRuntimeConfigBuilder(private val context: Context) {
             "selected=$controlPort bindable=${MihomoControllerPort.canBind(controlPort)} fallback=${controlPort == MihomoRuntimeDefaults.FALLBACK_CONTROL_PORT}",
         )
 
-        profileYaml.writeText(document.rawYaml)
+        profileYaml.writeText(sanitizeForNativeCore(document.rawYaml))
         runtimeConfigYaml.writeText(
             flClashRuntimeYaml(
                 rawYaml = document.rawYaml,
@@ -1044,7 +1044,9 @@ internal class MihomoRuntimeConfigBuilder(private val context: Context) {
             } else {
                 FLCLASH_OVERRIDE_KEYS + ROUTING_OVERRIDE_KEYS
             }
-            val subscriptionYaml = stripTopLevelKeys(rawYaml, keysToReplace)
+            val subscriptionYaml = filterTopLevelKeys(rawYaml) { key ->
+                key in NATIVE_ALLOWED_TOP_LEVEL_KEYS && key !in keysToReplace
+            }
             val dnsProxyGroup = if (routingMode == RoutingMode.Subscription) {
                 routingTarget
             } else {
@@ -1148,7 +1150,15 @@ internal class MihomoRuntimeConfigBuilder(private val context: Context) {
             return "'${value.replace("'", "''")}'"
         }
 
-        private fun stripTopLevelKeys(rawYaml: String, keys: Set<String>): String {
+        /**
+         * Drops top-level keys the pinned native core cannot accept. Subscription generators add
+         * legacy listener keys such as `port`/`socks-port` and settings like `ntp`; passing those
+         * through makes the core reject the whole configuration ("unsupported WhiteVPN config key").
+         */
+        fun sanitizeForNativeCore(rawYaml: String): String =
+            filterTopLevelKeys(rawYaml) { it in NATIVE_ALLOWED_TOP_LEVEL_KEYS }
+
+        private fun filterTopLevelKeys(rawYaml: String, keep: (String) -> Boolean): String {
             val output = mutableListOf<String>()
             var skipping = false
 
@@ -1160,7 +1170,7 @@ internal class MihomoRuntimeConfigBuilder(private val context: Context) {
                     skipping = false
                 }
 
-                if (key in keys) {
+                if (key != null && !keep(key)) {
                     skipping = true
                     return@forEach
                 }
@@ -1177,7 +1187,60 @@ internal class MihomoRuntimeConfigBuilder(private val context: Context) {
             return line.substring(0, index).trim().takeIf { it.isNotBlank() }
         }
 
+        /**
+         * Keep in sync with `client/native/patches/mihomo-generator-compatibility.patch`
+         * (`config/whitevpn_policy.go`). Anything else is rejected by the Android core before
+         * Mihomo even starts, so removing unsupported keys here keeps third-party subscriptions
+         * usable instead of failing the whole connection.
+         */
+        private val NATIVE_ALLOWED_TOP_LEVEL_KEYS = setOf(
+            "proxies",
+            "proxy-groups",
+            "proxy-providers",
+            "rules",
+            "rule-providers",
+            "sub-rules",
+            "hosts",
+            "sniffer",
+            "profile",
+            "tls",
+            "experimental",
+            "mode",
+            "unified-delay",
+            "log-level",
+            "ipv6",
+            "tcp-concurrent",
+            "find-process-mode",
+            "global-client-fingerprint",
+            "global-ua",
+            "etag-support",
+            "keep-alive-idle",
+            "keep-alive-interval",
+            "disable-keep-alive",
+            "geodata-mode",
+            "geodata-loader",
+            "geosite-matcher",
+            "mixed-port",
+            "allow-lan",
+            "bind-address",
+            "authentication",
+            "skip-auth-prefixes",
+            "lan-allowed-ips",
+            "lan-disallowed-ips",
+            "external-controller",
+            "secret",
+            "dns",
+            "tun",
+            "rule-anchor",
+            "external-ui",
+            "external-ui-url",
+            "external-ui-name",
+        )
         private val FLCLASH_OVERRIDE_KEYS = setOf(
+            "port",
+            "socks-port",
+            "redir-port",
+            "tproxy-port",
             "mixed-port",
             "external-controller",
             "secret",

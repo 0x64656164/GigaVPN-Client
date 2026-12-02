@@ -54,19 +54,46 @@ internal object MihomoYamlLayout {
         if ('\n' !in yaml && '\r' !in yaml) return yaml
         val normalized = yaml.replace("\r\n", "\n").replace('\r', '\n')
         val lines = normalized.split('\n')
-        var inRootSequence = false
-        return buildString(normalized.length + 16) {
+        val activeSequenceIndents = ArrayDeque<Int>()
+        var pendingBlockKeyIndent: Int? = null
+
+        return buildString(normalized.length + 32) {
             lines.forEachIndexed { index, line ->
                 val content = line.trimStart(' ')
                 val indent = line.length - content.length
                 val blank = content.isEmpty()
-                val rootListItem = indent == 0 && (content == "-" || content.startsWith("- "))
-                if (rootListItem) {
-                    inRootSequence = true
-                } else if (indent == 0 && !blank && !content.startsWith("#")) {
-                    inRootSequence = false
+                val comment = content.startsWith("#")
+
+                if (!blank && !comment) {
+                    val isSequenceItem = content == "-" || content.startsWith("- ")
+                    while (activeSequenceIndents.isNotEmpty()) {
+                        val top = activeSequenceIndents.last()
+                        if (indent < top || (indent == top && !isSequenceItem)) {
+                            activeSequenceIndents.removeLast()
+                        } else {
+                            break
+                        }
+                    }
+
+                    if (isSequenceItem) {
+                        if (pendingBlockKeyIndent == indent) {
+                            activeSequenceIndents.addLast(indent)
+                        }
+                        pendingBlockKeyIndent = null
+                    } else {
+                        val colonIndex = content.indexOf(':')
+                        val isBlockMappingKey = colonIndex > 0 &&
+                            content.substring(colonIndex + 1).substringBefore(" #").trim().isEmpty()
+                        pendingBlockKeyIndent = if (isBlockMappingKey) indent else null
+                    }
                 }
-                if (inRootSequence && !blank) append("  ").append(line) else append(line)
+
+                val shift = activeSequenceIndents.size * 2
+                if (!blank && shift > 0) {
+                    append(" ".repeat(shift)).append(line)
+                } else {
+                    append(line)
+                }
                 if (index != lines.lastIndex) append('\n')
             }
         }
@@ -367,6 +394,18 @@ object MihomoSelectionPolicy {
     fun mainSelectorGroup(summary: MihomoConfigSummary): MihomoProxyGroup? {
         return summary.groups.firstOrNull { it.name.contains("Proxy Select", ignoreCase = true) }
             ?: summary.groups.firstOrNull { it.type.equals("select", ignoreCase = true) }
+    }
+
+    /**
+     * The group every rule ultimately resolves through. Some generated subscriptions expose a
+     * single url-test/fallback group and no selector at all; those still need to participate in
+     * automatic startup and health checks.
+     */
+    fun trafficRootGroup(summary: MihomoConfigSummary): MihomoProxyGroup? {
+        return trafficProbeGroup(summary)
+            ?: mainSelectorGroup(summary)
+            ?: autoGroup(summary)
+            ?: summary.groups.firstOrNull()
     }
 
     fun autoGroup(summary: MihomoConfigSummary): MihomoProxyGroup? {

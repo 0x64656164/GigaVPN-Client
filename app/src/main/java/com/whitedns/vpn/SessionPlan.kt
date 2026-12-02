@@ -80,8 +80,9 @@ internal object SessionPlanner {
         val serverOverridePort = request.topEndpoint?.let { endpoint ->
             FrontingIpPolicy.explicitPortFor(preferences.frontingIps, endpoint.ip, endpoint.port)
         }
+        val normalizedRawConfig = MihomoYamlLayout.normalizeIndentation(request.snapshot.rawConfig)
         val frontedYaml = MihomoFrontingPatcher.patchProxyServers(
-            rawYaml = request.snapshot.rawConfig,
+            rawYaml = normalizedRawConfig,
             serverOverrideIp = serverOverrideIp,
             serverOverridePort = serverOverridePort,
         )
