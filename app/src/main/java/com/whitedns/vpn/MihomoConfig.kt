@@ -50,26 +50,68 @@ data class MihomoGroupSelection(
  * downstream parser, patcher and the native core on one layout.
  */
 internal object MihomoYamlLayout {
+    /**
+     * PyYAML emits compact block sequences at every depth, not only at the document root:
+     *
+     * ```
+     * proxy-groups:
+     * - name: Auto
+     *   proxies:
+     *   - Node
+     * ```
+     *
+     * Track each compact sequence as a scope so nested members are shifted with their parents.
+     * Already conventional YAML is left unchanged, while every emitted sequence item ends up two
+     * spaces past the mapping key that owns it.
+     */
     fun normalizeIndentation(yaml: String): String {
         if ('\n' !in yaml && '\r' !in yaml) return yaml
         val normalized = yaml.replace("\r\n", "\n").replace('\r', '\n')
         val lines = normalized.split('\n')
-        var inRootSequence = false
+        val compactSequenceIndents = ArrayDeque<Int>()
+        var previousBlockKeyIndent: Int? = null
         return buildString(normalized.length + 16) {
             lines.forEachIndexed { index, line ->
                 val content = line.trimStart(' ')
                 val indent = line.length - content.length
-                val blank = content.isEmpty()
-                val rootListItem = indent == 0 && (content == "-" || content.startsWith("- "))
-                if (rootListItem) {
-                    inRootSequence = true
-                } else if (indent == 0 && !blank && !content.startsWith("#")) {
-                    inRootSequence = false
+                if (content.isEmpty() || content.startsWith("#")) {
+                    append(line)
+                    if (index != lines.lastIndex) append('\n')
+                    return@forEachIndexed
                 }
-                if (inRootSequence && !blank) append("  ").append(line) else append(line)
+
+                val sequenceItem = content == "-" || content.startsWith("- ")
+                while (compactSequenceIndents.isNotEmpty()) {
+                    val sequenceIndent = compactSequenceIndents.last()
+                    val closed = indent < sequenceIndent ||
+                        (indent == sequenceIndent && !sequenceItem)
+                    if (!closed) break
+                    compactSequenceIndents.removeLast()
+                }
+
+                var effectiveIndent = indent + compactSequenceIndents.size * 2
+                if (sequenceItem && previousBlockKeyIndent == effectiveIndent) {
+                    compactSequenceIndents.addLast(indent)
+                    effectiveIndent += 2
+                }
+
+                repeat(effectiveIndent) { append(' ') }
+                append(content)
+                previousBlockKeyIndent = blockKeyIndent(content, effectiveIndent)
                 if (index != lines.lastIndex) append('\n')
             }
         }
+    }
+
+    private fun blockKeyIndent(content: String, effectiveIndent: Int): Int? {
+        val itemPrefixLength = when {
+            content.startsWith("- ") -> 2
+            content == "-" -> return null
+            else -> 0
+        }
+        val mapping = content.substring(itemPrefixLength).substringBefore(" #").trimEnd()
+        if (mapping.indexOf(':') <= 0 || !mapping.endsWith(':')) return null
+        return effectiveIndent + itemPrefixLength
     }
 }
 
@@ -367,6 +409,14 @@ object MihomoSelectionPolicy {
     fun mainSelectorGroup(summary: MihomoConfigSummary): MihomoProxyGroup? {
         return summary.groups.firstOrNull { it.name.contains("Proxy Select", ignoreCase = true) }
             ?: summary.groups.firstOrNull { it.type.equals("select", ignoreCase = true) }
+    }
+
+    /** A generated subscription may expose only one adaptive group and no selector at all. */
+    fun trafficRootGroup(summary: MihomoConfigSummary): MihomoProxyGroup? {
+        return trafficProbeGroup(summary)
+            ?: mainSelectorGroup(summary)
+            ?: autoGroup(summary)
+            ?: summary.groups.firstOrNull()
     }
 
     fun autoGroup(summary: MihomoConfigSummary): MihomoProxyGroup? {

@@ -1507,12 +1507,19 @@ class WhiteDnsVpnService : VpnService() {
         profile: ConnectionProfile,
         timeoutMs: Int,
         url: String,
+    ): Int? = connectionDelayMs(controller, profile.tag, timeoutMs, url)
+
+    private suspend fun connectionDelayMs(
+        controller: MihomoControllerClient,
+        proxyName: String,
+        timeoutMs: Int,
+        url: String,
     ): Int? {
         return try {
             runInterruptible(Dispatchers.IO) {
                 MihomoDelayPolicy.acceptedDelayMs(
                     controller.delay(
-                        name = profile.tag,
+                        name = proxyName,
                         timeoutMs = timeoutMs,
                         url = url,
                     ),
@@ -2456,8 +2463,7 @@ class WhiteDnsVpnService : VpnService() {
         }
         handleDefaultNetworkChanged(networkMonitor.currentDefaultNetwork(), force = true)
         val selectedName = bridgeResult.rootName
-            ?: MihomoSelectionPolicy.trafficProbeGroup(snapshot.summary)?.name
-            ?: MihomoSelectionPolicy.mainSelectorGroup(snapshot.summary)?.name
+            ?: MihomoSelectionPolicy.trafficRootGroup(snapshot.summary)?.name
             ?: throw IOException("Mihomo traffic selector is unavailable")
         val preferredSelectorRoots = listOf(selectedName)
         suspend fun getStartupProxies(): JSONObject = withContext(Dispatchers.IO) {
@@ -2574,7 +2580,13 @@ class WhiteDnsVpnService : VpnService() {
                             throw IOException("Adaptive group is not active on the traffic path")
                         }
                         selectorVerified = true
-                        verifyRuntimeHealth(
+                        val adaptiveDelayProbe = MihomoControllerProxies.activeProxyName(
+                            response = liveProxies,
+                            selectedName = selectedName,
+                        )?.takeIf(String::isNotBlank) ?: adaptivePlan.groupName
+                        verifyAutomaticRuntimeHealth(
+                            controller = controller,
+                            proxyName = adaptiveDelayProbe,
                             timeoutMs = if (adaptiveAttempt == 1) {
                                 RUNTIME_HEALTH_TIMEOUT_MS
                             } else {
@@ -2709,7 +2721,9 @@ class WhiteDnsVpnService : VpnService() {
                             throw IOException("Fallback connection is not active on the traffic path")
                         }
                         try {
-                            verifyRuntimeHealth(
+                            verifyAutomaticRuntimeHealth(
+                                controller = controller,
+                                proxyName = candidate.tag,
                                 timeoutMs = FALLBACK_RUNTIME_HEALTH_TIMEOUT_MS,
                                 event = "mihomo.proxy.health.fallback",
                             )
@@ -4250,6 +4264,31 @@ class WhiteDnsVpnService : VpnService() {
                 error = error,
             )
         }
+    }
+
+    /**
+     * Manual selection already accepts a successful controller delay as proof of connectivity.
+     * Give automatic candidates the same fast path before falling back to app-side HTTP probes.
+     */
+    private suspend fun verifyAutomaticRuntimeHealth(
+        controller: MihomoControllerClient,
+        proxyName: String,
+        timeoutMs: Long,
+        event: String,
+    ) {
+        val delayMs = proxyName.takeIf(String::isNotBlank)?.let { name ->
+            connectionDelayMs(
+                controller = controller,
+                proxyName = name,
+                timeoutMs = FOREGROUND_MIHOMO_DELAY_TIMEOUT_MS,
+                url = MihomoRuntimeDefaults.DELAY_TEST_URL,
+            )
+        }
+        if (delayMs != null) {
+            DiagnosticLogger.info(this, "$event.delay", "name=$proxyName delayMs=$delayMs")
+            return
+        }
+        verifyRuntimeHealth(timeoutMs = timeoutMs, event = event)
     }
 
     private suspend fun verifyRuntimeHealth(

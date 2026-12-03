@@ -52,6 +52,7 @@ class AppSettingsResetterTest {
         )
         val testedAt = System.currentTimeMillis()
         val subscriptionStore = SubscriptionStore(context)
+        val tokenStore = GigaVPNTokenStore(context)
 
         subscriptionStore.deleteUserSubscription(subscriptionId)
         preservedPreferences.forEach { name ->
@@ -114,6 +115,7 @@ class AppSettingsResetterTest {
             }
             ConnectionTestSettingsPreferenceStore(context).save(ConnectionTestSettings(7, 4, 8))
             ConnectionChainPreferenceStore(context).save(ConnectionChainSettings(enabled = true))
+            tokenStore.save("reset-test-token")
 
             AppSettingsResetter.reset(context)
 
@@ -151,6 +153,7 @@ class AppSettingsResetterTest {
             }
             assertEquals(ConnectionTestSettings(), ConnectionTestSettingsPreferenceStore(context).read())
             assertEquals(ConnectionChainSettings(), ConnectionChainPreferenceStore(context).read())
+            assertFalse(tokenStore.hasToken())
             assertEquals(SubscriptionStore.DEFAULT_SUBSCRIPTION_ID, subscriptionStore.readSelectedSubscriptionId())
             assertNotNull(subscriptionStore.readUserSubscription(subscriptionId))
             assertEquals("proxies: []", subscriptionStore.readUserSubscriptionYaml(subscriptionId))
@@ -163,6 +166,7 @@ class AppSettingsResetterTest {
                 ).single().delayMs,
             )
         } finally {
+            tokenStore.clear()
             preservedPreferences.forEach { name ->
                 context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().remove(markerKey).commit()
             }

@@ -39,6 +39,48 @@ class MihomoRuntimeConfigBuilderTest {
     }
 
     @Test
+    fun nativeConfigsDropUnsupportedRootKeysButKeepProxyPorts() {
+        val rawYaml = MihomoConfigParser.parse(
+            """
+                mode: Global
+                port: 7890
+                socks-port: 7891
+                ntp:
+                  enable: true
+                listeners:
+                - name: legacy
+                  type: mixed
+                  port: 7892
+                proxies:
+                - name: Node
+                  type: vless
+                  server: example.com
+                  port: 443
+                proxy-groups:
+                - name: Automatic
+                  type: url-test
+                  proxies:
+                  - Node
+            """.trimIndent(),
+        ).rawConfig
+
+        val runtime = MihomoRuntimeConfigBuilder.flClashRuntimeYaml(rawYaml, secret = "test-only")
+        val profile = MihomoRuntimeConfigBuilder.sanitizeForNativeCore(rawYaml)
+
+        listOf(runtime, profile).forEach { yaml ->
+            assertFalse(Regex("(?m)^port:").containsMatchIn(yaml))
+            assertFalse(Regex("(?m)^socks-port:").containsMatchIn(yaml))
+            assertFalse(Regex("(?m)^ntp:").containsMatchIn(yaml))
+            assertFalse(Regex("(?m)^listeners:").containsMatchIn(yaml))
+            assertFalse(yaml.contains("name: legacy"))
+            assertTrue(yaml.contains("server: example.com\n    port: 443"))
+            assertTrue(yaml.contains("proxies:\n      - Node"))
+        }
+        assertTrue(runtime.contains("mixed-port: 2080"))
+        assertTrue(profile.contains("mode: Global"))
+    }
+
+    @Test
     fun bundledGeoDataIsInstalledOnceBeforeCoreSetup() {
         val baseDir = Files.createTempDirectory("mihomo-geodata").toFile()
         val existing = File(baseDir, "GeoSite.dat").apply { writeText("newer-data") }
@@ -439,6 +481,49 @@ class MihomoRuntimeConfigBuilderTest {
                     "      - Manual",
             ),
         )
+    }
+
+    @Test
+    fun automaticRoutingBridgeNormalizesCompactNestedMembershipBeforePatching() {
+        val rawYaml = """
+            proxies:
+            - name: Node
+              type: vless
+              server: example.com
+              port: 443
+            proxy-groups:
+            - name: GigaVPN Proxy
+              type: select
+              proxies:
+              - Manual
+            - name: GigaVPN Auto
+              type: url-test
+              proxies:
+              - Node
+            - name: Manual
+              type: select
+              proxies:
+              - Node
+        """.trimIndent()
+
+        val first = MihomoAutomaticRoutingBridge.patch(rawYaml)
+        val second = MihomoAutomaticRoutingBridge.patch(first.yaml)
+
+        assertTrue(first.applied)
+        assertEquals("inserted", first.reason)
+        assertTrue(
+            first.yaml.contains(
+                "  - name: GigaVPN Proxy\n" +
+                    "    type: select\n" +
+                    "    proxies:\n" +
+                    "      - 'GigaVPN Auto'\n" +
+                    "      - Manual",
+            ),
+        )
+        assertTrue(first.yaml.contains("  - name: GigaVPN Auto\n    type: url-test\n    proxies:\n      - Node"))
+        assertFalse(second.applied)
+        assertEquals("already-reachable", second.reason)
+        assertEquals(first.yaml, second.yaml)
     }
 
     @Test

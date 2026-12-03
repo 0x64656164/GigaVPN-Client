@@ -2,6 +2,10 @@ package com.whitedns.vpn
 
 import android.content.Context
 
+internal object GigaVPNActivationPolicy {
+    fun canConnect(hasToken: Boolean, hasProfiles: Boolean): Boolean = hasToken && hasProfiles
+}
+
 /**
  * Stores the single GigaVPN access token. The app has no profile list: this token
  * is the only credential needed to activate the built-in GigaVPN Private route.

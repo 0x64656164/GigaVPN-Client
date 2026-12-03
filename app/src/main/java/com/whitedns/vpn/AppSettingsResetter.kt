@@ -24,6 +24,8 @@ internal object AppSettingsResetter {
         preferenceNames.forEach { name ->
             context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().apply()
         }
+        // Activation is part of settings reset: the next connect must offer the token prompt again.
+        GigaVPNTokenStore(context).clear()
         SubscriptionStore(context).saveSelectedSubscriptionId(SubscriptionStore.DEFAULT_SUBSCRIPTION_ID)
     }
 }

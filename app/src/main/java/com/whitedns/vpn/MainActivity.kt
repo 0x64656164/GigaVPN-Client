@@ -721,7 +721,15 @@ open class MainActivity : Activity() {
                 activityScope.launch {
                     val result = runCatching {
                         withContext(Dispatchers.IO) {
-                            val item = userSubscriptionManager.add(getString(R.string.app_name), subscriptionUrl)
+                            // Settings reset preserves user data, so re-activating the same token
+                            // must refresh its existing subscription instead of adding a duplicate.
+                            val existing = SubscriptionStore(this@MainActivity).readUserSubscriptions()
+                                .firstOrNull { it.input == subscriptionUrl }
+                            val item = if (existing == null) {
+                                userSubscriptionManager.add(getString(R.string.app_name), subscriptionUrl)
+                            } else {
+                                userSubscriptionManager.refresh(existing.id)
+                            }
                             userSubscriptionManager.select(item.id)
                             item
                         }
@@ -7445,21 +7453,40 @@ open class MainActivity : Activity() {
     }
 
     /**
-     * The app has a single route: GigaVPN Private. If no access token has been
-     * activated yet, ask for it before starting the VPN permission flow.
+     * The app has a single route: GigaVPN Private. Check both activation and usable profiles on
+     * every attempt; a settings reset can leave a stale token while the selected route is empty.
      */
     private fun continueConnectWithTokenOrStart() {
-        if (gigavpnTokenStore.hasToken()) {
-            pendingConnectAfterToken = false
-            beginConnectFlow()
-            return
+        activityScope.launch {
+            val hasProfiles = withContext(Dispatchers.IO) {
+                val store = SubscriptionStore(this@MainActivity)
+                val selectedId = store.readSelectedSubscriptionId()
+                runCatching {
+                    if (SubscriptionStore.isBuiltInSubscription(selectedId)) {
+                        store.readCatalog(selectedId)?.profiles?.isNotEmpty() == true
+                    } else {
+                        userSubscriptionManager.cachedSnapshot(selectedId)?.catalog?.profiles?.isNotEmpty() == true
+                    }
+                }.getOrDefault(false)
+            }
+            val hasToken = gigavpnTokenStore.hasToken()
+            DiagnosticLogger.info(
+                this@MainActivity,
+                "activity.activation.gate",
+                "hasToken=$hasToken hasProfiles=$hasProfiles",
+            )
+            if (GigaVPNActivationPolicy.canConnect(hasToken, hasProfiles)) {
+                pendingConnectAfterToken = false
+                beginConnectFlow()
+                return@launch
+            }
+            pendingConnectAfterToken = true
+            showAccessTokenDialog(onActivated = {
+                if (!pendingConnectAfterToken) return@showAccessTokenDialog
+                pendingConnectAfterToken = false
+                beginConnectFlow()
+            })
         }
-        pendingConnectAfterToken = true
-        showAccessTokenDialog(onActivated = {
-            if (!pendingConnectAfterToken) return@showAccessTokenDialog
-            pendingConnectAfterToken = false
-            beginConnectFlow()
-        })
     }
 
     private fun beginConnectFlow(action: String = Actions.CONNECT) {

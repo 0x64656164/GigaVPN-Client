@@ -864,7 +864,7 @@ internal class MihomoRuntimeConfigBuilder(private val context: Context) {
             "selected=$controlPort bindable=${MihomoControllerPort.canBind(controlPort)} fallback=${controlPort == MihomoRuntimeDefaults.FALLBACK_CONTROL_PORT}",
         )
 
-        profileYaml.writeText(document.rawYaml)
+        profileYaml.writeText(sanitizeForNativeCore(document.rawYaml))
         runtimeConfigYaml.writeText(
             flClashRuntimeYaml(
                 rawYaml = document.rawYaml,
@@ -1044,7 +1044,9 @@ internal class MihomoRuntimeConfigBuilder(private val context: Context) {
             } else {
                 FLCLASH_OVERRIDE_KEYS + ROUTING_OVERRIDE_KEYS
             }
-            val subscriptionYaml = stripTopLevelKeys(rawYaml, keysToReplace)
+            val subscriptionYaml = filterTopLevelKeys(rawYaml) { key ->
+                key in NATIVE_ALLOWED_TOP_LEVEL_KEYS && key !in keysToReplace
+            }
             val dnsProxyGroup = if (routingMode == RoutingMode.Subscription) {
                 routingTarget
             } else {
@@ -1138,8 +1140,7 @@ internal class MihomoRuntimeConfigBuilder(private val context: Context) {
         private fun routingTarget(rawYaml: String): String? {
             return runCatching {
                 val summary = MihomoConfigParser.parseSummary(rawYaml)
-                MihomoSelectionPolicy.trafficProbeGroup(summary)?.name
-                    ?: MihomoSelectionPolicy.mainSelectorGroup(summary)?.name
+                MihomoSelectionPolicy.trafficRootGroup(summary)?.name
                     ?: summary.proxies.firstOrNull()?.name
             }.getOrNull()
         }
@@ -1148,19 +1149,29 @@ internal class MihomoRuntimeConfigBuilder(private val context: Context) {
             return "'${value.replace("'", "''")}'"
         }
 
-        private fun stripTopLevelKeys(rawYaml: String, keys: Set<String>): String {
+        /**
+         * Subscription generators often add legacy listener settings such as `port`/`socks-port`.
+         * The pinned native core rejects every root key outside its WhiteVPN policy allowlist, so
+         * both the FlClash config and the separately written core profile must be sanitized.
+         */
+        fun sanitizeForNativeCore(rawYaml: String): String =
+            filterTopLevelKeys(rawYaml) { it in NATIVE_ALLOWED_TOP_LEVEL_KEYS }
+
+        private fun filterTopLevelKeys(rawYaml: String, keep: (String) -> Boolean): String {
             val output = mutableListOf<String>()
             var skipping = false
 
             rawYaml.replace("\r\n", "\n").replace('\r', '\n').lineSequence().forEach { line ->
                 val key = topLevelKey(line)
                 if (skipping) {
-                    val topLevelBoundary = key != null || (line.isNotBlank() && line.first().isWhitespace().not())
+                    val rootSequenceItem = line == "-" || line.startsWith("- ")
+                    val topLevelBoundary = key != null ||
+                        (line.isNotBlank() && !line.first().isWhitespace() && !rootSequenceItem)
                     if (!topLevelBoundary) return@forEach
                     skipping = false
                 }
 
-                if (key in keys) {
+                if (key != null && !keep(key)) {
                     skipping = true
                     return@forEach
                 }
@@ -1172,11 +1183,56 @@ internal class MihomoRuntimeConfigBuilder(private val context: Context) {
 
         private fun topLevelKey(line: String): String? {
             if (line.isBlank() || line.first().isWhitespace() || line.trimStart().startsWith("#")) return null
+            if (line == "-" || line.startsWith("- ")) return null
             val index = line.indexOf(':')
             if (index <= 0) return null
             return line.substring(0, index).trim().takeIf { it.isNotBlank() }
         }
 
+        /** Keep in sync with config/whitevpn_policy.go in the native compatibility patch. */
+        private val NATIVE_ALLOWED_TOP_LEVEL_KEYS = setOf(
+            "proxies",
+            "proxy-groups",
+            "proxy-providers",
+            "rules",
+            "rule-providers",
+            "sub-rules",
+            "hosts",
+            "sniffer",
+            "profile",
+            "tls",
+            "experimental",
+            "mode",
+            "unified-delay",
+            "log-level",
+            "ipv6",
+            "tcp-concurrent",
+            "find-process-mode",
+            "global-client-fingerprint",
+            "global-ua",
+            "etag-support",
+            "keep-alive-idle",
+            "keep-alive-interval",
+            "disable-keep-alive",
+            "geodata-mode",
+            "geodata-loader",
+            "geosite-matcher",
+            "mixed-port",
+            "allow-lan",
+            "bind-address",
+            "authentication",
+            "skip-auth-prefixes",
+            "lan-allowed-ips",
+            "lan-disallowed-ips",
+            "external-controller",
+            "secret",
+            "dns",
+            "tun",
+            "rule-anchor",
+            "external-ui",
+            "external-ui-url",
+            "external-ui-name",
+        )
         private val FLCLASH_OVERRIDE_KEYS = setOf(
             "mixed-port",
             "external-controller",
@@ -1231,10 +1287,11 @@ data class MihomoAutomaticRoutingBridgeResult(
 
 object MihomoAutomaticRoutingBridge {
     fun patch(rawYaml: String): MihomoAutomaticRoutingBridgeResult {
-        val normalized = rawYaml.replace("\r\n", "\n").replace('\r', '\n')
+        // Session snapshots are already normalized; doing it here too keeps direct callers safe.
+        val normalized = MihomoYamlLayout.normalizeIndentation(rawYaml)
         val lines = normalized.split('\n')
         val blocks = parseGroupBlocks(lines)
-        val summary = runCatching { MihomoConfigParser.parseSummary(rawYaml) }.getOrNull()
+        val summary = runCatching { MihomoConfigParser.parseSummary(normalized) }.getOrNull()
             ?: return result(rawYaml, reason = "invalid-config")
         val rawTrafficBlocks = blocks.filter { it.name?.contains("GigaVPN Proxy", ignoreCase = true) == true }
         if (rawTrafficBlocks.size > 1) {

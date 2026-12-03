@@ -47,8 +47,16 @@ class MihomoConfigParserTest {
         assertEquals("95.165.29.45", snapshot.catalog.profiles.single().server)
         assertEquals(1, snapshot.summary.groups.size)
         assertEquals("Automatic", snapshot.summary.groups.single().name)
-        assertTrue(snapshot.rawConfig.contains("proxies:\n  - alpn:"))
-        assertTrue(snapshot.rawConfig.contains("proxy-groups:\n  - name: Automatic"))
+        assertEquals("Automatic", MihomoSelectionPolicy.trafficRootGroup(snapshot.summary)?.name)
+        assertEquals(snapshot.rawConfig, MihomoConfigParser.parse(snapshot.rawConfig).rawConfig)
+        assertTrue(snapshot.rawConfig.contains("proxies:\n  - alpn:\n      - http/1.1"))
+        assertTrue(
+            snapshot.rawConfig.contains(
+                "proxy-groups:\n  - name: Automatic\n    type: url-test\n" +
+                    "    url: http://www.gstatic.com/generate_204\n    interval: 300\n" +
+                    "    proxies:\n      - '[RU] VLESS #1'",
+            ),
+        )
     }
 
     @Test
